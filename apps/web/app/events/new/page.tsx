@@ -3,11 +3,19 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Sparkles, Calendar, Sliders } from "lucide-react";
+import { ArrowLeft, Sparkles, Calendar, Sliders, Clock } from "lucide-react";
 import { api } from "../../../lib/api";
 import { Button } from "../../../components/ui/Button";
 import { Input } from "../../../components/ui/Input";
 import { Card } from "../../../components/ui/Card";
+import { DatePicker } from "../../../components/ui/DatePicker";
+
+const formatDateToYMD = (d: Date) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
 
 export default function NewEventPage() {
   const router = useRouter();
@@ -19,38 +27,59 @@ export default function NewEventPage() {
   const [description, setDescription] = useState("");
   const [location, setLocation] = useState("");
   
-  // Default start to today, end to tomorrow
-  const now = new Date();
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  
-  const formatDateForInput = (d: Date) => {
-    const pad = (n: number) => n.toString().padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
+  // Date states (pure dates, automatically cover end-of-day)
+  const todayStr = formatDateToYMD(new Date());
+  const tomorrowDate = new Date();
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+  const tomorrowStr = formatDateToYMD(tomorrowDate);
 
-  const [startsAt, setStartsAt] = useState(formatDateForInput(now));
-  const [endsAt, setEndsAt] = useState(formatDateForInput(tomorrow));
-  const [validUntil, setValidUntil] = useState("");
+  const [isMultiDay, setIsMultiDay] = useState(false);
+  const [startDateStr, setStartDateStr] = useState(todayStr);
+  const [endDateStr, setEndDateStr] = useState(tomorrowStr);
+  const [validUntilStr, setValidUntilStr] = useState("");
+  
   const [maxPhotosPerGuest, setMaxPhotosPerGuest] = useState(50);
   const [maxTotalPhotos, setMaxTotalPhotos] = useState(250);
   const [isGuestUploadEnabled, setIsGuestUploadEnabled] = useState(true);
   const [isPublicGallery, setIsPublicGallery] = useState(true);
 
+  const handleStartDateChange = (newStart: string) => {
+    setStartDateStr(newStart);
+    if (isMultiDay && endDateStr && newStart > endDateStr) {
+      setEndDateStr(newStart);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    const startDate = new Date(startsAt);
-    const endDate = new Date(endsAt);
-
-    if (endDate <= startDate) {
-      setError("Event end time must be after the start time.");
+    if (!startDateStr) {
+      setError("Please select an event date.");
       return;
     }
 
-    if (validUntil && new Date(validUntil) < startDate) {
-      setError("Upload deadline must be after the event start time.");
+    const [sYear, sMonth, sDay] = startDateStr.split("-").map(Number);
+    const effectiveEndStr = isMultiDay ? (endDateStr || startDateStr) : startDateStr;
+    const [eYear, eMonth, eDay] = effectiveEndStr.split("-").map(Number);
+
+    const startDate = new Date(sYear, sMonth - 1, sDay, 0, 0, 0, 0);
+    const endDate = new Date(eYear, eMonth - 1, eDay, 23, 59, 59, 999);
+
+    if (endDate <= startDate) {
+      setError("Event end date must be on or after the start date.");
       return;
+    }
+
+    let validUntilIso: string | undefined = undefined;
+    if (validUntilStr) {
+      const [vYear, vMonth, vDay] = validUntilStr.split("-").map(Number);
+      const validUntilDate = new Date(vYear, vMonth - 1, vDay, 23, 59, 59, 999);
+      if (validUntilDate < startDate) {
+        setError("Upload deadline must be on or after the event start date.");
+        return;
+      }
+      validUntilIso = validUntilDate.toISOString();
     }
 
     setLoading(true);
@@ -63,7 +92,7 @@ export default function NewEventPage() {
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
         startsAt: startDate.toISOString(),
         endsAt: endDate.toISOString(),
-        validUntil: validUntil ? new Date(validUntil).toISOString() : undefined,
+        validUntil: validUntilIso,
         maxPhotosPerGuest: Number(maxPhotosPerGuest),
         maxTotalPhotos: Number(maxTotalPhotos),
         isGuestUploadEnabled,
@@ -148,35 +177,93 @@ export default function NewEventPage() {
 
         {/* Schedule */}
         <Card className="space-y-5 bg-surface">
-          <div className="flex items-center gap-2 border-b border-warm-300 pb-3">
-            <Calendar className="h-5 w-5 text-emerald" />
-            <h2 className="text-base font-bold text-ink font-serif">Date & Schedule</h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-warm-300 pb-3">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-emerald" />
+              <h2 className="text-base font-bold text-ink font-serif">Date & Schedule</h2>
+            </div>
+
+            {/* Single vs Multi-Day Toggle */}
+            <div className="flex items-center bg-warm-200/80 p-1 rounded-xl border border-warm-300 text-xs self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setIsMultiDay(false)}
+                className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+                  !isMultiDay
+                    ? "bg-surface text-forest shadow-sm"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                Single Day
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsMultiDay(true)}
+                className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+                  isMultiDay
+                    ? "bg-surface text-forest shadow-sm"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                Multi-Day Range
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input
-              label="Event Starts At"
-              type="datetime-local"
-              required
-              value={startsAt}
-              onChange={(e) => setStartsAt(e.target.value)}
-            />
-            <Input
-              label="Event Ends At"
-              type="datetime-local"
-              required
-              value={endsAt}
-              onChange={(e) => setEndsAt(e.target.value)}
-            />
-          </div>
+          {/* Date Picker Fields */}
+          {!isMultiDay ? (
+            <div className="space-y-3">
+              <DatePicker
+                label="Event Date"
+                required
+                value={startDateStr}
+                onChange={handleStartDateChange}
+                placeholder="Choose celebration date"
+              />
+              <div className="flex items-center gap-2 text-xs text-ink-secondary bg-warm-100 p-2.5 rounded-xl border border-warm-300">
+                <Clock className="h-4 w-4 text-emerald shrink-0" />
+                <span>Event runs the entire day through <strong>11:59 PM (End of Day)</strong>.</span>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <DatePicker
+                  label="Event Starts On"
+                  required
+                  value={startDateStr}
+                  onChange={handleStartDateChange}
+                  placeholder="Start date"
+                  rangeStart={startDateStr}
+                  rangeEnd={endDateStr}
+                />
+                <DatePicker
+                  label="Event Ends On"
+                  required
+                  value={endDateStr}
+                  onChange={(d) => setEndDateStr(d)}
+                  minDate={startDateStr}
+                  placeholder="End date"
+                  rangeStart={startDateStr}
+                  rangeEnd={endDateStr}
+                />
+              </div>
+              <div className="flex items-center gap-2 text-xs text-ink-secondary bg-warm-100 p-2.5 rounded-xl border border-warm-300">
+                <Clock className="h-4 w-4 text-emerald shrink-0" />
+                <span>Uploads stay active through <strong>11:59 PM</strong> on the closing date.</span>
+              </div>
+            </div>
+          )}
 
-          <div className="pt-2 border-t border-warm-300/80">
-            <Input
-              label="Upload Deadline / Valid Until (Optional)"
-              type="datetime-local"
-              value={validUntil}
-              onChange={(e) => setValidUntil(e.target.value)}
-              hint="Stop accepting new guest uploads after this date/time. Guests will still be able to join and view the shared gallery."
+          {/* Upload Deadline */}
+          <div className="pt-3 border-t border-warm-300/80 space-y-2">
+            <DatePicker
+              label="Upload Deadline (Optional)"
+              value={validUntilStr}
+              onChange={(d) => setValidUntilStr(d)}
+              minDate={isMultiDay ? endDateStr : startDateStr}
+              placeholder="No deadline (Open indefinitely)"
+              hint="Stop accepting new guest uploads at 11:59 PM on this date. Guests can still view the gallery afterwards."
             />
           </div>
         </Card>

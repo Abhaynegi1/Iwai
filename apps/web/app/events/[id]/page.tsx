@@ -32,6 +32,7 @@ import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { Badge } from "../../../components/ui/Badge";
 import { Input } from "../../../components/ui/Input";
+import { DatePicker } from "../../../components/ui/DatePicker";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -77,9 +78,11 @@ export default function EventWorkspacePage({ params }: PageProps) {
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSuccess, setSettingsSuccess] = useState(false);
 
-  const formatDateForInput = (d: Date) => {
-    const pad = (n: number) => n.toString().padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const formatDateToYMD = (d: Date) => {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
   };
 
   const printAreaRef = useRef<HTMLDivElement>(null);
@@ -102,7 +105,7 @@ export default function EventWorkspacePage({ params }: PageProps) {
         setEditLocation(eventRes.data.location || "");
         setEditValidUntil(
           eventRes.data.validUntil
-            ? formatDateForInput(new Date(eventRes.data.validUntil))
+            ? formatDateToYMD(new Date(eventRes.data.validUntil))
             : "",
         );
         setEditMaxPhotosPerGuest(eventRes.data.maxPhotosPerGuest);
@@ -187,11 +190,17 @@ export default function EventWorkspacePage({ params }: PageProps) {
     setSettingsSuccess(false);
 
     try {
+      let validUntilIso: string | null = null;
+      if (editValidUntil) {
+        const [vYear, vMonth, vDay] = editValidUntil.split("-").map(Number);
+        validUntilIso = new Date(vYear, vMonth - 1, vDay, 23, 59, 59, 999).toISOString();
+      }
+
       const res = await api.events.update(eventId, {
         name: editName.trim(),
         description: editDesc.trim() || undefined,
         location: editLocation.trim() || undefined,
-        validUntil: editValidUntil ? new Date(editValidUntil).toISOString() : null,
+        validUntil: validUntilIso,
         maxPhotosPerGuest: Number(editMaxPhotosPerGuest),
         maxTotalPhotos: Number(editMaxTotalPhotos),
         isGuestUploadEnabled: editIsGuestUploadEnabled,
@@ -817,12 +826,12 @@ export default function EventWorkspacePage({ params }: PageProps) {
                 onChange={(e) => setEditLocation(e.target.value)}
               />
 
-              <Input
-                label="Upload Deadline / Valid Until (Optional)"
-                type="datetime-local"
+              <DatePicker
+                label="Upload Deadline (Optional)"
                 value={editValidUntil}
-                onChange={(e) => setEditValidUntil(e.target.value)}
-                hint="After this date/time, guests will not be able to upload photos. The gallery remains viewable indefinitely."
+                onChange={(d) => setEditValidUntil(d)}
+                placeholder="No deadline (Open indefinitely)"
+                hint="After 11:59 PM on this date, guests will not be able to upload photos. The gallery remains viewable indefinitely."
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
